@@ -50,7 +50,29 @@ jobs:
         run: gradle wrapper --gradle-version 8.7 --distribution-type bin
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace --no-daemon
+        run: |
+          set +e
+          ./gradlew assembleDebug --stacktrace --no-daemon 2>&1 | tee build.log
+          build_status=${PIPESTATUS[0]}
+          if [ "$build_status" -ne 0 ]; then
+            echo "===== BUILD FAILED: first error lines ====="
+            grep -nE "^e: |error:|FAILURE:|What went wrong" build.log | head -n 120 || true
+            grep -E "^e: |error:" build.log | head -n 40 | while IFS= read -r line; do
+              clean=$(printf '%s' "$line" | tr '\r\n' '  ' | sed 's/%/%25/g')
+              echo "::error title=Android build::$clean"
+            done
+            echo "===== BUILD FAILED: last 250 lines ====="
+            tail -n 250 build.log
+          fi
+          exit "$build_status"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Prepare APK file
         run: cp app/build/outputs/apk/debug/app-debug.apk Tpult-debug.apk
